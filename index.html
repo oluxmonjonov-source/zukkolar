@@ -978,6 +978,57 @@
       alert("Groq AI modeliga ulanib bo'lmadi, kalitni tekshiring!");
       return '';
     };
+       // --- 100% SOF O'ZBEK TILI VA MULOYIM TABIIY AYOL OVOZI ---
+    askGroq = async function(prompt) {
+      const models = ['openai/gpt-oss-120b', 'qwen/qwen3-32b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'llama-3.1-8b-instant'];
+      const uzStrictPrompt = "QAT'IY TALAB: Javobingni FAQAT 100% sof, adabiy va xatosiz O'ZBEK TILIDA (lotin alifbosida) yoz! Boshqa til (ingliz, rus, turk) so'zlarini umuman aralashtirma. Bolalar uchun tushunarli, mehribon va tarbiyali ohangda javob ber.\n\n" + prompt;
+
+      for (const m of models) {
+        try {
+          const res = await fetch('https://' + 'api.' + 'groq.com' + '/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + GROQ_KEY },
+            body: JSON.stringify({
+              model: m,
+              messages: [
+                { role: 'system', content: "Sen O'zbekistonning 1-maktab o'quvchilari uchun yaratilgan Aqlvoy ismli mehribon, muloyim ustozsan. Har doim faqat 100% toza o'zbek tilida (lotin yozuvida) javob berasan." },
+                { role: 'user', content: uzStrictPrompt }
+              ],
+              temperature: 0.5
+            })
+          });
+          const json = await res.json();
+          let txt = json.choices?.[0]?.message?.content || '';
+          txt = txt.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+          if (!json.error && txt) return txt;
+        } catch (e) {}
+      }
+      return '';
+    };
+
+    let currentAudio = null;
+    speak = function(text) {
+      if (voiceMuted || !text) return;
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      window.speechSynthesis?.cancel();
+
+      const cleanText = text.replace(/[*#_`~]/g, '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
+      const ttsUrl = 'https://' + 'https://google.com' + '/translate_tts?ie=UTF-8&tl=uz&client=tw-ob&q=' + encodeURIComponent(cleanText.slice(0, 200));
+
+      const audio = new Audio(ttsUrl);
+      currentAudio = audio;
+      audio.playbackRate = 1.02;
+      audio.play().catch(() => {
+        if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(cleanText);
+          const voices = window.speechSynthesis.getVoices();
+          const femaleVoice = voices.find(v => (v.name.includes('Female') || v.name.includes('Google') || v.name.includes('Svetlana') || v.name.includes('Zira')) && (v.lang.includes('uz') || v.lang.includes('tr') || v.lang.includes('ru'))) || voices[0];
+          if (femaleVoice) u.voice = femaleVoice;
+          u.lang = 'uz-UZ'; u.rate = 0.92; u.pitch = 1.15;
+          window.speechSynthesis.speak(u);
+        }
+      });
+    };
     init();
   </script>
 </body>
