@@ -1260,6 +1260,49 @@
       }
       return node;
     };
+      // --- OVOZ 2 MARTA TAKRORLANMASLIGI VA 100% SOF O'ZBEK TILI ---
+    let isSpeakingNow = false;
+    speak = function(text) {
+      if (voiceMuted || !text) return;
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      window.speechSynthesis?.cancel();
+
+      const clean = text.replace(/[*#_`~"]/g, '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+
+      const chunks = clean.match(/.{1,160}(\s|$)/g) || [clean];
+      let idx = 0;
+
+      function nextPart() {
+        if (idx >= chunks.length || voiceMuted) { isSpeakingNow = false; return; }
+        isSpeakingNow = true;
+        const part = chunks[idx++].trim();
+        const url = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=tw-ob&q=' + encodeURIComponent(part);
+        const audio = new Audio(url);
+        currentAudio = audio;
+        audio.onended = nextPart;
+        audio.onerror = () => {
+          currentAudio = null;
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(clean);
+            const voices = window.speechSynthesis.getVoices();
+            const v = voices.find(x => x.lang.includes('uz')) || voices.find(x => x.lang.includes('tr')) || voices[0];
+            if (v) u.voice = v;
+            u.lang = 'uz-UZ'; u.rate = 0.9; u.pitch = 1.1;
+            window.speechSynthesis.speak(u);
+          }
+        };
+        audio.play().catch(() => audio.onerror());
+      }
+      nextPart();
+    };
+
+    const strictUzAsk = askGroq;
+    askGroq = async function(prompt, isJsonMode) {
+      const rule = isJsonMode ? prompt : "DIQQAT: Faqat 100% sof O'ZBEK TILIDA (lotin yozuvida) javob ber! Boshqa til (turk, rus, ingliz) so'zlarini mutlaqo ishlatma. Qisqa va aniq 2 gap bilan javob ber.\n\n" + prompt;
+      return await strictUzAsk(rule, isJsonMode);
+    };
     init();
   </script>
 </body>
