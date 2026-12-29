@@ -1453,6 +1453,71 @@
       }
       return node;
     };
+     // --- RUSCHA OVOZNI TO'LIQ O'CHIRISH VA 100% SOF O'ZBEKCHA GAPLASHISH ---
+    const pureUzAsk = askGroq;
+    askGroq = async function(prompt, isJsonMode) {
+      const strictPrompt = prompt + "\n\nMUHIM SHART: Barcha savollar, javoblar va tushuntirishlar FAQAT 100% SOF O'ZBEK TILIDA (lotin yozuvida) bo'lsin! Birorta ham ruscha (kirill) yoki inglizcha so'z ishlatilmasin!";
+      let res = await pureUzAsk(strictPrompt, isJsonMode);
+      // Agar tasodifan kirill (ruscha) harflar aralashsa, qayta o'zbekchaga o'girish
+      if (/[а-яА-ЯёЁ]/.test(res)) {
+        res = await pureUzAsk("Quyidagi matnni ruscha so'zlarsiz, 100% toza O'ZBEK TILIGA (lotin alifbosiga) o'girib ber:\n" + res, isJsonMode);
+      }
+      return res;
+    };
+
+    speak = function(text) {
+      if (voiceMuted || !text) return;
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      window.speechSynthesis?.cancel();
+
+      const clean = text
+        .replace(/[*#_`~"]/g, '')
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+        .replace(/o‘|o'/gi, 'o')
+        .replace(/g‘|g'/gi, 'g')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!clean) return;
+
+      const chunks = clean.match(/.{1,150}(\s|$)/g) || [clean];
+      let idx = 0;
+
+      function playUzPart() {
+        if (idx >= chunks.length || voiceMuted) return;
+        const part = chunks[idx++].trim();
+        // 1-kanal: Google Translate O'zbekcha (tl=uz)
+        const url1 = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=gtx&q=' + encodeURIComponent(part);
+        const audio = new Audio(url1);
+        currentAudio = audio;
+        audio.playbackRate = 1.0;
+        audio.onended = playUzPart;
+        audio.onerror = () => {
+          // 2-kanal: Muqobil O'zbekcha TTS
+          const url2 = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=tw-ob&q=' + encodeURIComponent(part);
+          const audio2 = new Audio(url2);
+          currentAudio = audio2;
+          audio2.onended = playUzPart;
+          audio2.onerror = () => {
+            // Telefonning o'z ovozida RUSCHA ovozni qat'iy taqiqlash (faqat uz yoki tr)
+            if ('speechSynthesis' in window) {
+              const u = new SpeechSynthesisUtterance(part);
+              const voices = window.speechSynthesis.getVoices();
+              const nonRusVoice = voices.find(v => v.lang.toLowerCase().startsWith('uz'))
+                || voices.find(v => v.lang.toLowerCase().startsWith('tr'));
+              if (nonRusVoice) {
+                u.voice = nonRusVoice;
+                u.lang = nonRusVoice.lang;
+                u.rate = 0.92;
+                window.speechSynthesis.speak(u);
+              }
+            }
+          };
+          audio2.play().catch(audio2.onerror);
+        };
+        audio.play().catch(audio.onerror);
+      }
+      playUzPart();
+    };
     init();
   </script>
 </body>
