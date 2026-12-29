@@ -1740,6 +1740,59 @@
       render();
       if (state.profile.is_pro) speakFullQuestion(state.questions[0]);
     };
+      // --- HAR BIR SINF DASTURIGA MOS, LEKIN 1 GA 1 KO'CHIRILMAGAN YANGI SAVOLLAR ---
+    const GRADE_SYLLABUS = {
+      1: "1-sinf maktab dasturi (6-7 yosh): 20 ichida qo'shish va ayirish, harflar va bo'g'inlar, fasllar, uy hayvonlari, odob-axloq va ingliz tilida ranglar/sonlar (1-10). Juda sodda va tushunarli bo'lsin.",
+      2: "2-sinf maktab dasturi (7-8 yosh): 100 ichida qo'shish va ayirish, 2-5 karra jadvali, birlik va ko'plik, tabiat hodisalari, meva-sabzavotlar va ingliz tilida oila a'zolari/hayvonlar.",
+      3: "3-sinf maktab dasturi (8-9 yosh): 1000 ichida amallar, ko'paytirish va bo'lish, so'z turkumlari (ot, sifat, fe'l), O'zbekiston shaharlari va buyuk allomalar, ingliz tilida kunlar va oylar.",
+      4: "4-sinf maktab dasturi (9-10 yosh): Ko'p xonali sonlar, oddiy kasrlar, tenglamalar, gap bo'laklari va imlo qoidalari, yer va koinot, mantiqiy masalalar va kompyuter savodxonligi."
+    };
+
+    const syllabusBeginQuiz = beginQuiz;
+    beginQuiz = async function(subjId) {
+      const targetGrade = state.profile.grade || 1;
+      const seenArr = state.profile.seen_q || [];
+
+      let { data: dbQs } = await sbClient.from('questions')
+        .select('*')
+        .eq('grade', targetGrade)
+        .eq('subj', subjId)
+        .limit(30);
+
+      let rawList = (dbQs || []).filter(q => !seenArr.includes(q.id)).slice(0, 10);
+
+      if (rawList.length < 10) {
+        const sName = subjId === 0 ? 'Umumiy bilimlar' : (SUBJECTS.find(s => s.id === subjId)?.name || 'Matematika');
+        const app = document.getElementById('app'); app.innerHTML = '';
+        app.appendChild(el('div', 'text-center mt-20 text-2xl font-bold text-indigo-600 animate-pulse', '🤖 Aqlvoy ' + targetGrade + '-sinf dasturiga mos yangi "' + sName + '" savollarini tuzmoqda...'));
+        try {
+          const levelRule = GRADE_SYLLABUS[targetGrade] || GRADE_SYLLABUS[1];
+          const prompt = "O'zbekiston umumta'lim maktablari o'quv dasturi bo'yicha " + levelRule +
+            "\nFan: \"" + sName + "\". Shu mavzular asosida 10 ta YANGI va QIZIQARLI test savoli tuz. " +
+            "QAT'IY SHART: Darsliklardagi mashqlarni 1 ga 1 ko'chirma — xuddi shu mavzu va qiyinlik darajasida yangi hayotiy misollar va savollar o'ylab top! " +
+            "Faqat sof o'zbek tilida (lotin alifbosida) bo'lsin. Faqat JSON massiv qaytar: [{\"q\":\"savol\",\"opts\":[\"to'g'ri javob\",\"xato 1\",\"xato 2\"],\"exp\":\"qisqa izoh\"}]";
+
+          const aiText = await askGroq(prompt, true);
+          const st = aiText.indexOf('['), en = aiText.lastIndexOf(']');
+          if (st !== -1 && en !== -1) {
+            const generated = JSON.parse(aiText.substring(st, en + 1));
+            const rows = generated.map(g => ({ grade: targetGrade, subj: subjId, wk: 1, q: g.q, opts: g.opts, ans: 0, exp: g.exp }));
+            const { data: inserted } = await sbClient.from('questions').insert(rows).select();
+            rawList = (inserted && inserted.length) ? inserted : rows.map((r, i) => ({ ...r, id: Date.now() + i }));
+          }
+        } catch (e) { console.log(e); }
+      }
+
+      if (!rawList.length) return alert("Savollar yuklanmadi, internetni tekshirib qayta bosing!");
+
+      state.questions = rawList.map(item => {
+        const indexed = item.opts.map((text, idx) => ({ text, origIdx: idx })).sort(() => Math.random() - 0.5);
+        return { ...item, shuffled: indexed };
+      });
+      state.activeSubj = subjId; state.qIdx = 0; state.sessionPts = 0; state.wrongList = []; state.aiAdvice = ''; state.view = 'quiz';
+      render();
+      if (state.profile.is_pro) speakFullQuestion(state.questions[0]);
+    };
     init();
   </script>
 </body>
