@@ -548,6 +548,219 @@
     async function logout() { await sbClient.auth.signOut(); state.profile = null; state.view = 'auth'; render(); }
     window.addEventListener('online', () => { state.offline = false; render(); });
     window.addEventListener('offline', () => { state.offline = true; render(); });
+        // --- YAKUNIY QO'SHIMCHA (1-QISM) ---
+    function playWinSound() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.08);
+          gain.gain.setValueAtTime(0.15, ctx.currentTime + i * 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.08 + 0.3);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + i * 0.08); osc.stop(ctx.currentTime + i * 0.08 + 0.3);
+        });
+      } catch (e) {}
+    }
+
+    function launchConfetti() {
+      const colors = ['#f59e0b', '#10b981', '#3b82f6', '#ec4899', '#8b5cf6'];
+      for (let i = 0; i < 25; i++) {
+        const dot = document.createElement('div');
+        dot.style.cssText = 'position:fixed;top:-10px;left:' + (Math.random() * 100) + 'vw;width:10px;height:10px;border-radius:50%;background:' + colors[i % colors.length] + ';z-index:9999;pointer-events:none;transition:transform 1.4s ease-out,opacity 1.4s;';
+        document.body.appendChild(dot);
+        setTimeout(() => { dot.style.transform = 'translateY(105vh) rotate(360deg)'; dot.style.opacity = '0'; }, 20);
+        setTimeout(() => dot.remove(), 1500);
+      }
+    }
+
+    speak = function(text) {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        const voices = window.speechSynthesis.getVoices();
+        const soft = voices.find(v => (v.name.includes('Google') || v.name.includes('Female') || v.name.includes('Milena')) && (v.lang.includes('uz') || v.lang.includes('tr') || v.lang.includes('ru'))) || voices.find(v => v.lang.includes('uz') || v.lang.includes('tr') || v.lang.includes('ru'));
+        if (soft) u.voice = soft;
+        u.lang = 'uz-UZ'; u.rate = 0.92; u.pitch = 1.08;
+        window.speechSynthesis.speak(u);
+      }
+    };
+
+    function speakFullQuestion(q) {
+      speak(q.q + '. Variantlar: ' + q.shuffled.map((o, i) => (i + 1) + '-variant: ' + o.text).join('. '));
+    }
+
+    let mediaRec = null, audioChunks = [];
+    async function toggleVoiceChat(onResult) {
+      if (mediaRec && mediaRec.state === 'recording') { mediaRec.stop(); return; }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        mediaRec = new MediaRecorder(stream);
+        mediaRec.ondataavailable = e => audioChunks.push(e.data);
+        mediaRec.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          const fd = new FormData();
+          fd.append('file', new Blob(audioChunks, { type: 'audio/webm' }), 'voice.webm');
+          fd.append('model', 'whisper-large-v3');
+          fd.append('language', 'uz');
+          const res = await fetch('https://' + 'api.' + 'groq.com' + '/openai/v1/audio/transcriptions', {
+            method: 'POST', headers: { 'Authorization': 'Bearer ' + GROQ_KEY }, body: fd
+          });
+          const data = await res.json();
+          if (data.text) onResult(data.text);
+          else alert("Ovoz eshitilmadi, balandroq gapirib qayta urinib ko'ring!");
+        };
+        mediaRec.start();
+        alert("🎤 Mikrofon yoqildi! Gapiring, tugatgach yana 🎤 tugmasini bosing.");
+      } catch (err) { alert("Brauzer sozlamalaridan mikrofonga ruxsat bering!"); }
+    }
+
+    let schoolHeroes = [];
+    const baseLoadMe = loadMe;
+    loadMe = async function() {
+      const { data } = await sbClient.from('profiles').select('name, grade, avatar, pts').eq('role', 'student').order('pts', { ascending: false }).limit(3);
+      schoolHeroes = data || [];
+      await baseLoadMe();
+      if (state.profile && state.profile.role === 'admin') {
+        state.profile.is_pro = true;
+        render();
+      }
+    };
+    // --- YAKUNIY QO'SHIMCHA (2-QISM) ---
+    const baseViewDash = viewDashboard;
+    viewDashboard = function() {
+      const node = baseViewDash();
+      const banner = el('div', 'bg-gradient-to-r from-blue-700 via-indigo-700 to-purple-700 text-white rounded-3xl p-4 mb-5 shadow-lg text-center', [
+        el('div', 'text-xs uppercase tracking-widest text-amber-300 font-bold', "🏫 1-SONLI UMUMTA'LIM MAKTABI"),
+        el('h2', 'text-xl sm:text-2xl font-bold mt-1', 'ZUKKOLAR & AQLVOY AI AKADEMIYASI'),
+        schoolHeroes.length ? el('div', 'mt-3 pt-3 border-t border-white/20 flex flex-wrap justify-center gap-2', [
+          el('span', 'text-xs font-bold text-amber-200 w-full', '🏆 1-MAKTABNING HAFTA QAHRAMONLARI:'),
+          ...schoolHeroes.map((h, i) => el('span', 'bg-white/15 px-3 py-1 rounded-full text-xs font-bold', (i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : '🥉 ') + h.avatar + ' ' + h.name + ' (' + h.grade + '-sinf) — ⭐ ' + Number(h.pts).toFixed(1)))
+        ]) : null
+      ]);
+      node.insertBefore(banner, node.firstChild);
+      if (state.profile.role === 'admin') {
+        node.insertBefore(el('button', 'w-full mb-5 bg-indigo-600 text-white py-4 rounded-2xl font-bold text-lg btn-3d', '🤖 Aqlvoy bilan ovozli / matnli suhbat (Admin PRO)', { onclick: askAqlvoyFree }), node.children[2]);
+      }
+      return node;
+    };
+
+    const baseAskFree = askAqlvoyFree;
+    askAqlvoyFree = async function() {
+      const p = state.profile;
+      if (confirm("🤖 Aqlvoy bilan qanday gaplashasiz?\n\nOK — 🎤 Ovoz bilan gapirish\nBekor qilish — ✍️ Matn yozish")) {
+        toggleVoiceChat(async (txt) => {
+          const ans = await askGroq('QATIY QOIDA: Sen 1-maktab uchun yaratilgan "Aqlvoy" ismli mehribon, odobli AI ustozsan. Har doim ozbek tilida, mayin va yaxshilikka undovchi ruhda javob ber. Foydalanuvchi (' + p.name + ') ovoz bilan dedi: ' + txt);
+          speak(ans); alert('🎤 Siz: ' + txt + '\n\n🤖 AQLVOY:\n' + ans);
+        });
+      } else { await baseAskFree(); }
+    };
+
+    const baseViewAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = baseViewAdmin();
+      if (state.profile.role === 'admin') {
+        node.insertBefore(el('button', 'w-full mb-4 bg-amber-500 text-slate-900 py-3 rounded-2xl font-bold text-base btn-3d', "🎤 Boss AI bilan ovozli gaplashish (Bosish / To'xtatish)", {
+          onclick: () => toggleVoiceChat(async (txt) => {
+            const st = state.allUsers.filter(u => u.role === 'student');
+            const today = new Date().toISOString().slice(0, 10);
+            const sum = st.map(s => ({ ism: s.name, sinf: s.grade, ball: s.pts, bugun: s.last_seen === today }));
+            const ans = await askGroq('Sen 1-maktab rahbarining (uni "Boss" deb chaqir) shaxsiy AI yordamchisisiz. Jami oquvchilar: ' + st.length + ', Bugun kirgan: ' + st.filter(u => u.last_seen === today).length + '. Royxat: ' + JSON.stringify(sum) + '. Boss ovozli savoli: "' + txt + '". Ozbek tilida "Salom, Boss!" deb aniq javob ber.');
+            speak(ans); alert('🎤 Boss: ' + txt + '\n\n🤖 AQLVOY:\n' + ans);
+          })
+        }), node.children[2]);
+      } else {
+        node.insertBefore(el('div', 'bg-amber-100 border-2 border-amber-400 text-amber-900 p-3 rounded-2xl mb-4 text-sm font-bold', "⚠️ Diqqat: Siz hozir O'qituvchi (USTOZ2026) profilidasiz. Bolalarga PRO obuna berish tugmalari faqat Bosh Admin (ADMIN2026) profilida ko'rinadi!"), node.children[2]);
+      }
+      return node;
+    };
+
+    const baseViewCert = viewCert;
+    viewCert = function() {
+      const node = baseViewCert();
+      const card = node.children[1];
+      if (card && card.children[2]) card.children[2].textContent = "1-maktab Zukkolar va Aqlvoy akademiyasi o'quvchisi";
+      if (card && card.lastChild) card.lastChild.textContent = '1-MAKTAB • ZUKKOLAR • 2026';
+      return node;
+    };
+
+    beginQuiz = async function(subjId) {
+      const { data, error } = await sbClient.rpc('start_quiz', { p_subj: subjId });
+      if (error) return alert(error.message);
+      let rawList = data || [];
+      if (rawList.length < 10 && subjId > 0) {
+        const sName = SUBJECTS.find(s => s.id === subjId)?.name || 'Matematika';
+        const app = document.getElementById('app'); app.innerHTML = '';
+        app.appendChild(el('div', 'text-center mt-20 text-2xl font-bold text-indigo-600 animate-pulse', '🤖 Aqlvoy bugungi yangi ' + sName + ' savollarini tuzmoqda...'));
+        try {
+          const todayUz = new Date().toLocaleDateString('uz-UZ');
+          const prompt = 'Bugungi sana: ' + todayUz + '. Sen bolalarni yaxshilikka va ilmga boshlovchi ustozsan. ' + state.profile.grade + '-sinf o\'quvchisi uchun "' + sName + '" fanidan 10 ta mutlaqo yangi, qiziqarli va takrorlanmaydigan test savoli tuz. Faqat toza JSON massiv qaytar: [{"q":"savol","opts":["to\'g\'ri javob","xato 1","xato 2"],"exp":"qisqa izoh"}]';
+          const aiText = await askGroq(prompt);
+          const generated = JSON.parse(aiText.substring(aiText.indexOf('['), aiText.lastIndexOf(']') + 1));
+          await sbClient.from('questions').insert(generated.map(g => ({ grade: state.profile.grade, subj: subjId, wk: 1, q: g.q, opts: g.opts, ans: 0, exp: g.exp })));
+          const retry = await sbClient.rpc('start_quiz', { p_subj: subjId });
+          rawList = retry.data || [];
+        } catch (e) {}
+      }
+      if (!rawList.length) return alert("Savollar yuklanmadi, internetni tekshirib qayta bosing!");
+      state.questions = rawList.map(item => {
+        const indexed = item.opts.map((text, idx) => ({ text, origIdx: idx })).sort(() => Math.random() - 0.5);
+        return { ...item, shuffled: indexed };
+      });
+      state.activeSubj = subjId; state.qIdx = 0; state.sessionPts = 0; state.wrongList = []; state.aiAdvice = ''; state.view = 'quiz';
+      render();
+      if (state.profile.is_pro) speakFullQuestion(state.questions[0]);
+    };
+
+    const baseViewQuiz = viewQuiz;
+    viewQuiz = function() {
+      const node = baseViewQuiz();
+      const topBar = node.children[0];
+      if (topBar) {
+        topBar.insertBefore(el('button', 'bg-slate-200 hover:bg-slate-300 px-3 py-1.5 rounded-xl font-bold text-xs', '🏠 Bosh menyu', {
+          onclick: () => {
+            const overlay = el('div', 'fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50');
+            const yesBtn = el('button', 'flex-1 bg-rose-600 text-white py-3 rounded-2xl font-bold text-lg btn-3d', 'Ha', {
+              onclick: async () => {
+                yesBtn.disabled = true; yesBtn.textContent = 'Kuting...';
+                window.speechSynthesis?.cancel();
+                for (let i = state.qIdx; i < state.questions.length; i++) {
+                  await sbClient.rpc('answer', { p_subj: state.activeSubj, p_qid: state.questions[i].id, p_choice: -1, p_last: (i === state.questions.length - 1) });
+                }
+                overlay.remove(); await loadMe();
+              }
+            });
+            const noBtn = el('button', 'flex-1 bg-emerald-600 text-white py-3 rounded-2xl font-bold text-lg btn-3d', "Yo'q", { onclick: () => overlay.remove() });
+            overlay.appendChild(el('div', 'bg-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl border-4 border-amber-400', [
+              el('div', 'text-5xl mb-3', '⚠️'),
+              el('h3', 'text-xl font-bold text-slate-800 mb-2', "Test hali to'liq ishlab bo'lmadi!"),
+              el('p', 'text-sm text-slate-600 mb-5', "Agar hozir bosh menyuga qaytsangiz, ishlanmagan savollar avtomatik ko'rilib, belgilanmaganlari xato olinadi. Rostdan ham qaytmoqchimisiz?"),
+              el('div', 'flex gap-3', [yesBtn, noBtn])
+            ]));
+            document.body.appendChild(overlay);
+          }
+        }), topBar.firstChild);
+      }
+      const qBox = node.children[2];
+      if (qBox && qBox.children[1] && state.profile.is_pro) {
+        qBox.children[1].onclick = () => speakFullQuestion(state.questions[state.qIdx]);
+      }
+      const optsBox = node.children[3];
+      if (optsBox) {
+        Array.from(optsBox.children).forEach(btn => {
+          const oldClick = btn.onclick;
+          btn.onclick = async () => {
+            const prevPts = state.sessionPts;
+            await oldClick();
+            if (state.sessionPts > prevPts) { playWinSound(); launchConfetti(); }
+          };
+        });
+      }
+      return node;
+    };
+
     init();
   </script>
 </body>
