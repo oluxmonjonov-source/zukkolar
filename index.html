@@ -1969,6 +1969,123 @@
       }
       return node;
     };
+    // --- MUKAMMAL ZUKKOLAR DO'KONI: HAMMA SOTIB OLA OLADI + YANGI QIZIQARLI SOVG'ALAR ---
+    const EXTRA_SHOP_ITEMS = [
+      { type: 'avatar', icon: '🐉', name: 'Olovli Ajdaho', cost: 10 },
+      { type: 'avatar', icon: '🦸‍♂️', name: 'Super Qahramon', cost: 15 },
+      { type: 'avatar', icon: '🦄', name: 'Sehrli Yakkashox', cost: 20 },
+      { type: 'avatar', icon: '👑', name: 'Oltin Toj', cost: 30 },
+      { type: 'avatar', icon: '🛸', name: 'Koinot Kemasi', cost: 35 },
+      { type: 'avatar', icon: '🐯', name: 'Qirol Yo‘lbars', cost: 40 },
+      { type: 'title', icon: '⚡', name: 'Chaqmoq Miya unvoni', titleText: '⚡ Chaqmoq Miya', cost: 8 },
+      { type: 'title', icon: '🧠', name: '1-Maktab Geniysi unvoni', titleText: '🧠 1-Maktab Geniysi', cost: 12 },
+      { type: 'title', icon: '🏆', name: 'Oltin Zukko unvoni', titleText: '🏆 Oltin Zukko', cost: 25 },
+      { type: 'shield', icon: '🛡️', name: 'Xatodan Himoya Qalqoni', cost: 7 }
+    ];
+
+    buyShopItem = async function(cost, avatar, isProDay, extraItem) {
+      const isBoss = state.profile && state.profile.role === 'admin';
+      if (!isBoss && Number(state.profile.pts) < cost) {
+        return alert("Ballaringiz yetarli emas! Yana dars ishlab ball to'plang.");
+      }
+      if (!confirm("Xaridni tasdiqlaysizmi?")) return;
+
+      // Admin uchun cheksiz ball, o'quvchi uchun bazadan ayirish
+      if (!isBoss) {
+        const newPts = Math.max(0, Number(state.profile.pts) - cost);
+        const upd = { pts: newPts };
+        if (avatar) upd.avatar = avatar;
+        if (isProDay) {
+          const baseDate = (state.profile.pro_until && new Date(state.profile.pro_until) > new Date()) ? new Date(state.profile.pro_until) : new Date();
+          upd.pro_until = new Date(baseDate.getTime() + 86400000).toISOString();
+        }
+        const { error } = await sbClient.from('profiles').update(upd).eq('id', state.profile.id);
+        if (error) return alert("Xatolik: " + error.message);
+      } else {
+        // Boss Admin xarid qilganda darhol profilida ko'rinadi
+        if (avatar) {
+          state.profile.avatar = avatar;
+          await sbClient.from('profiles').update({ avatar }).eq('id', state.profile.id);
+        }
+        if (isProDay) state.profile.is_pro = true;
+      }
+
+      if (extraItem) {
+        if (extraItem.type === 'title') localStorage.setItem('zukko_title_' + state.profile.id, extraItem.titleText);
+        if (extraItem.type === 'shield') localStorage.setItem('zukko_shield_' + state.profile.id, '1');
+      }
+
+      playWinSound();
+      launchConfetti();
+      alert("🎉 Tabriklaymiz! Xarid muvaffaqiyatli amalga oshirildi!");
+      await loadMe();
+      state.view = 'shop';
+      render();
+    };
+
+    viewShop = function() {
+      const p = state.profile;
+      const isBoss = p.role === 'admin';
+      const curTitle = localStorage.getItem('zukko_title_' + p.id);
+      const hasShield = localStorage.getItem('zukko_shield_' + p.id) === '1';
+
+      return el('div', 'bg-white rounded-3xl p-6 shadow-xl', [
+        el('button', 'mb-4 bg-slate-200 px-4 py-2 rounded-xl font-bold', '⬅️ Orqaga', { onclick: () => { state.view = 'dashboard'; render(); } }),
+        el('div', 'flex flex-wrap justify-between items-center gap-2 mb-4', [
+          el('h2', 'text-2xl font-bold text-purple-700', "🛍️ Zukkolar Super Do'koni"),
+          el('span', 'bg-amber-100 text-amber-800 px-4 py-2 rounded-xl font-bold', isBoss ? 'Balans: ♾️ Cheksiz' : 'Balans: ⭐ ' + Number(p.pts).toFixed(1))
+        ]),
+        (curTitle || hasShield) ? el('div', 'bg-emerald-50 border-2 border-emerald-300 p-3 rounded-2xl mb-4 text-xs font-bold text-emerald-800 flex flex-wrap gap-3', [
+          curTitle ? el('span', '', '🎖️ Faol unvoningiz: ' + curTitle) : null,
+          hasShield ? el('span', '', '🛡️ Himoya Qalqoni: Yoniq (1 ta xatodan saqlaydi)') : null
+        ]) : null,
+        el('div', 'bg-gradient-to-r from-amber-400 to-orange-500 text-white p-5 rounded-2xl mb-5 flex flex-wrap justify-between items-center gap-3', [
+          el('div', '', [
+            el('h3', 'font-bold text-lg', '👑 1 kunlik PRO obuna sinovi'),
+            el('p', 'text-xs', "Ovozli o'qish va Aqlvoy bilan suhbatni 24 soatga yoqing!")
+          ]),
+          el('button', 'bg-white text-orange-600 px-4 py-2 rounded-xl font-bold text-sm btn-3d', '⭐ 5.0 ball', { onclick: () => buyShopItem(5, null, true, null) })
+        ]),
+        el('div', 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3', EXTRA_SHOP_ITEMS.map(it => el('div', 'bg-slate-50 p-4 rounded-2xl border-2 border-purple-200 text-center flex flex-col justify-between', [
+          el('div', '', [
+            el('div', 'text-5xl mb-2', it.icon),
+            el('h4', 'font-bold text-sm', it.name)
+          ]),
+          el('button', 'mt-3 w-full bg-purple-600 hover:bg-purple-700 text-white py-2 rounded-xl font-bold text-xs btn-3d', '⭐ ' + it.cost + ' ball', {
+            onclick: () => buyShopItem(it.cost, it.type === 'avatar' ? it.icon : null, false, it)
+          })
+        ])))
+      ]);
+    };
+
+    // Sotib olingan unvonni Bosh sahifada ism yonida ko'rsatish
+    const titleViewDash = viewDashboard;
+    viewDashboard = function() {
+      const node = titleViewDash();
+      const p = state.profile;
+      const savedTitle = p ? localStorage.getItem('zukko_title_' + p.id) : null;
+      const badgeRow = node.querySelector('.flex-wrap.gap-1.mt-1');
+      if (savedTitle && badgeRow && !badgeRow.querySelector('.custom-title-tag')) {
+        badgeRow.appendChild(el('span', 'custom-title-tag bg-purple-100 text-purple-800 px-3 py-1 rounded-full text-xs font-bold', savedTitle));
+      }
+      return node;
+    };
+    // --- 1 KUNLIK PRO OBUNA NARXINI 100 BALL QILISH ---
+    showProInfo = function() {
+      alert("👑 PRO OBUNA HAQIDA:\n\nPRO obuna to'lamoqchi bo'lsangiz, ustozingizga pulni berasiz va qanchaga (1 oylik — 5 000 so'm yoki 1 yillik — 50 000 so'm) yoqishni aytasiz — men sizlarga yoqib beraman!\n\nShuningdek, Zukkolar Do'konidan 100 ball evaziga 1 kunlik PRO sinovni ham yoqishingiz mumkin!");
+    };
+
+    const pro100ViewShop = viewShop;
+    viewShop = function() {
+      const node = pro100ViewShop();
+      const proCard = node.children[2];
+      const proBtn = proCard?.querySelector('button');
+      if (proBtn) {
+        proBtn.textContent = '⭐ 100 ball';
+        proBtn.onclick = () => buyShopItem(100, null, true, null);
+      }
+      return node;
+    }; 
     init();
   </script>
 </body>
