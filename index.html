@@ -959,6 +959,25 @@
       if (json.error) { alert("AI Xatosi: " + json.error.message); return ''; }
       return json.choices?.[0]?.message?.content || '';
     };
+     // --- GROQ AI (AVTOMATIK ZAXIRA MODELLI) ---
+    askGroq = async function(prompt) {
+      const models = ['llama-3.1-8b-instant', 'openai/gpt-oss-120b', 'qwen/qwen3-32b', 'meta-llama/llama-4-scout-17b-16e-instruct'];
+      for (const m of models) {
+        try {
+          const res = await fetch('https://' + 'api.' + 'groq.com' + '/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + GROQ_KEY },
+            body: JSON.stringify({ model: m, messages: [{ role: 'user', content: prompt }], temperature: 0.7 })
+          });
+          const json = await res.json();
+          if (!json.error && json.choices?.[0]?.message?.content) {
+            return json.choices[0].message.content;
+          }
+        } catch (e) {}
+      }
+      alert("Groq AI modeliga ulanib bo'lmadi, kalitni tekshiring!");
+      return '';
+    };
     init();
   </script>
 </body>
