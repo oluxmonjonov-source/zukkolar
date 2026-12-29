@@ -2095,6 +2095,23 @@
       }
       return await lockedBeginQuiz(subjId);
     };
+     // --- USTOZ PANELIDA BUGUN KIRGAN-KIRMAGANINI KO'RSATISH ---
+    const statusViewAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = statusViewAdmin();
+      const rows = node.lastChild?.children || [];
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const list = state.profile.role === 'admin' ? state.allUsers : state.allUsers.filter(u => u.grade === state.profile.grade && u.role === 'student');
+      Array.from(rows).forEach((row, i) => {
+        const u = list[i];
+        if (u && u.role === 'student') {
+          const isToday = u.last_seen === todayStr;
+          const badge = el('span', (isToday ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-500') + ' px-2 py-0.5 rounded-full text-xs font-bold ml-1', isToday ? '🟢 Bugun kirdi' : '⚪ Kirmadi');
+          row.firstChild?.firstChild?.appendChild(badge);
+        }
+      });
+      return node;
+    };
     init();
   </script>
 </body>
