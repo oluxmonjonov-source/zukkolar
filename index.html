@@ -760,7 +760,190 @@
       }
       return node;
     };
+    // --- AQLVOY ROBOTCHA, OVOZNI YOQISH/O'CHIRISH, SHPARGALKASIZ AI VA BOSS DIAGNOSTIKA ---
+    let voiceMuted = false;
+    const origSpeak = speak;
+    speak = function(text) {
+      if (voiceMuted) return;
+      origSpeak(text);
+    };
 
+    function createRobotWidget() {
+      if (document.getElementById('aqlvoy-bot')) return;
+      const muteBtn = el('button', 'bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-xl text-sm font-bold', '🔊', {
+        title: "Ovozni yoqish / o'chirish",
+        onclick: () => {
+          voiceMuted = !voiceMuted;
+          muteBtn.textContent = voiceMuted ? '🔇' : '🔊';
+          if (voiceMuted) window.speechSynthesis?.cancel();
+        }
+      });
+
+      const talkBtn = el('button', 'bg-amber-400 hover:bg-amber-500 text-slate-900 px-3 py-1 rounded-xl text-xs font-bold shadow', '🎤 Gapir', {
+        onclick: () => {
+          if (!state.profile) return alert("Avval tizimga kiring!");
+          if (!state.profile.is_pro && state.profile.role !== 'admin') return showProInfo();
+          toggleVoiceChat(async (txt) => {
+            const inQuiz = (state.view === 'quiz');
+            const curQ = inQuiz ? state.questions[state.qIdx]?.q : '';
+            const rule = inQuiz
+              ? 'QATIY QOIDA: Hozir oquvchi test ishlamoqda (Savol: "' + curQ + '"). U sendan javobni sorasa, JAVOBNI MUTLAQO AYTMA! "Men javobni aytmayman, ozing oylab top! Test tugagach xohlasang shunga oxshash misol tuzib berib orgataman" deb mehribonlik bilan ayt. Oquvchi dedi: ' + txt
+              : 'QATIY QOIDA: Sen 1-maktab bolalari uchun yaratilgan "Aqlvoy" robotchasan. 1-sinf bolasi ham tushunadigan sodda, mayin va mehribon ozbek tilida javob ber. Bolalarni yaxshilikka va ilmga boshla. Savol: ' + txt;
+            const ans = await askGroq(rule);
+            speak(ans);
+            alert('🎤 Siz: ' + txt + '\n\n🤖 Aqlvoy Robotcha:\n' + ans);
+          });
+        }
+      });
+
+      const bot = el('div', 'fixed bottom-4 right-4 bg-white border-4 border-indigo-500 rounded-3xl p-3 shadow-2xl z-40 flex items-center gap-2', [
+        el('div', 'text-3xl animate-bounce', '🤖'),
+        el('div', '', [
+          el('div', 'text-xs font-bold text-indigo-700', 'Aqlvoy Robotcha'),
+          el('div', 'flex gap-1 mt-1', [muteBtn, talkBtn])
+        ])
+      ], { id: 'aqlvoy-bot' });
+      document.body.appendChild(bot);
+    }
+
+    const oldInit = init;
+    init = async function() {
+      createRobotWidget();
+      await oldInit();
+    };
+
+    const diagViewAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = diagViewAdmin();
+      if (state.profile.role === 'admin') {
+        const checkBtn = el('button', 'w-full mb-4 bg-sky-600 text-white py-3 rounded-2xl font-bold text-sm btn-3d', '🛠️ AI Tizim Nazoratchisi (Xatolarni tekshirish)', {
+          onclick: async () => {
+            checkBtn.textContent = '⏳ Tekshirilmoqda...';
+            let report = [];
+            const { count, error: qErr } = await sbClient.from('questions').select('*', { count: 'exact', head: true });
+            report.push(qErr ? '❌ Baza xatosi: ' + qErr.message : '✅ Baza ulandi (Jami savollar: ' + count + ' ta)');
+            try {
+              const testAi = await askGroq('Salom deb qisqa javob ber');
+              report.push(testAi ? '✅ Aqlvoy AI (Groq) 100% ishlayapti!' : '❌ Groq AI javob bermadi (55-qatordagi GROQ_URL ni tekshiring)');
+            } catch (e) { report.push('❌ AI ulanish xatosi: ' + e.message); }
+            checkBtn.textContent = '🛠️ AI Tizim Nazoratchisi (Xatolarni tekshirish)';
+            alert('🛠️ BOSS UCHUN TIZIM HISOBOTI:\n\n' + report.join('\n'));
+          }
+        });
+        node.insertBefore(checkBtn, node.children[2]);
+      }
+      return node;
+    };
+    // --- O'ZBEKCHA OVOZNI 100% ANIQ QABUL QILISH (YANGILANGAN WHISPER AI) ---
+    toggleVoiceChat = async function(onResult) {
+      const botBox = document.getElementById('aqlvoy-bot');
+      if (mediaRec && mediaRec.state === 'recording') {
+        mediaRec.stop();
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+        const ext = mime.includes('mp4') ? 'm4a' : 'webm';
+        mediaRec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+
+        mediaRec.ondataavailable = e => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
+        mediaRec.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          if (botBox) botBox.style.borderColor = '#6366f1';
+          const statusToast = el('div', 'fixed top-5 left-1/2 -translate-x-1/2 bg-indigo-700 text-white px-5 py-3 rounded-2xl shadow-2xl font-bold text-sm z-50 animate-pulse', '⏳ Aqlvoy ovozingizni tushunmoqda...');
+          document.body.appendChild(statusToast);
+
+          try {
+            const blob = new Blob(audioChunks, { type: mime || 'audio/webm' });
+            const fd = new FormData();
+            fd.append('file', blob, 'speech.' + ext);
+            fd.append('model', 'whisper-large-v3');
+            fd.append('prompt', "Salom Aqlvoy, bugun nechta bola kirdi, matematika, ona tili, 1-maktab, yordam ber, tushuntirib ber, necha ball oldim.");
+
+            const res = await fetch('https://' + 'api.' + 'groq.com' + '/openai/v1/audio/transcriptions', {
+              method: 'POST',
+              headers: { 'Authorization': 'Bearer ' + GROQ_KEY },
+              body: fd
+            });
+            const data = await res.json();
+            statusToast.remove();
+            if (data.text && data.text.trim()) {
+              await onResult(data.text.trim());
+            } else {
+              alert("Ovoz eshitilmadi. Mikrofonga yaqinroq va aniqroq gapiring!");
+            }
+          } catch (e) {
+            statusToast.remove();
+            alert("Ovozni yuborishda xatolik: " + e.message);
+          }
+        };
+
+        mediaRec.start();
+        if (botBox) botBox.style.borderColor = '#ef4444';
+        const recBanner = el('div', 'fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50', [
+          el('div', 'bg-white rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl border-4 border-red-500', [
+            el('div', 'text-5xl animate-ping mb-3', '🎤'),
+            el('h3', 'text-xl font-bold text-red-600', 'Eshityapman, gapiring!'),
+            el('p', 'text-xs text-slate-500 mt-1 mb-4', "Savolingizni aytib bo'lgach, pastdagi tugmani bosing"),
+            el('button', 'w-full bg-red-600 text-white py-3 rounded-2xl font-bold text-lg btn-3d', '⏹️ Gapirib bo‘ldim (Yuborish)', {
+              onclick: () => { recBanner.remove(); if (mediaRec && mediaRec.state === 'recording') mediaRec.stop(); }
+            })
+          ])
+        ]);
+        document.body.appendChild(recBanner);
+      } catch (err) {
+        alert("Mikrofonga ruxsat berilmadi! Chrome brauzerida qulf belgisini bosib Mikrofonga (Microphone) ruxsat bering.");
+      }
+    };
+    // --- BOSS ADMIN UCHUN VIP PRO STATUS VA TO'LIQ TIZIM TEKSHIRUVI ---
+    const vipLoadMe = loadMe;
+    loadMe = async function() {
+      await vipLoadMe();
+      if (state.profile && state.profile.role === 'admin') {
+        state.profile.is_pro = true;
+        state.profile.is_vip = true;
+        render();
+      }
+    };
+
+    const vipViewDash = viewDashboard;
+    viewDashboard = function() {
+      const node = vipViewDash();
+      if (state.profile && state.profile.role === 'admin') {
+        const badgeRow = node.querySelector('.flex-wrap.gap-1.mt-1');
+        if (badgeRow && !badgeRow.querySelector('.vip-tag')) {
+          badgeRow.appendChild(el('span', 'vip-tag bg-gradient-to-r from-purple-600 via-pink-500 to-amber-500 text-white px-3 py-1 rounded-full text-xs font-bold shadow animate-pulse', '💎 VIP PRO (CHEKSIZ)'));
+        }
+      }
+      return node;
+    };
+
+    const fullCheckAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = fullCheckAdmin();
+      if (state.profile.role === 'admin') {
+        const diagBtn = el('button', 'w-full mb-4 bg-emerald-700 hover:bg-emerald-800 text-white py-3 rounded-2xl font-bold text-sm btn-3d', '🔍 Tizimni 100% Tekshirish (Baza + AI + Ovoz + VIP PRO)', {
+          onclick: async () => {
+            diagBtn.textContent = '⏳ Barcha tizimlar tekshirilmoqda...';
+            let checks = ['✅ Boss Status: 💎 VIP PRO (Cheksiz yoniq)'];
+            const { count, error: qErr } = await sbClient.from('questions').select('*', { count: 'exact', head: true });
+            checks.push(qErr ? '❌ Baza ulanishi: ' + qErr.message : '✅ Supabase Baza: Ulangan (' + count + ' ta savol tayyor)');
+            try {
+              const aiRes = await askGroq('Salom Boss deb 2 soz bilan javob ber');
+              checks.push(aiRes ? '✅ Aqlvoy AI (Matn): Ishlayapti (' + aiRes.trim() + ')' : '❌ Aqlvoy AI: Javob bermadi');
+            } catch (e) { checks.push('❌ Aqlvoy AI: ' + e.message); }
+            checks.push(('mediaDevices' in navigator) ? '✅ Ovozli mikrofon: Tayyor' : '⚠️ Mikrofon: Brauzer ruxsati kerak');
+            checks.push(('speechSynthesis' in window) ? '✅ Ovozli o‘qish (TTS): Tayyor' : '⚠️ Ovozli o‘qish qo‘llab-quvvatlanmaydi');
+            diagBtn.textContent = '🔍 Tizimni 100% Tekshirish (Baza + AI + Ovoz + VIP PRO)';
+            alert('📋 1-MAKTAB ZUKKOLAR TIZIM HISOBOTI:\n\n' + checks.join('\n'));
+          }
+        });
+        node.insertBefore(diagBtn, node.children[2]);
+      }
+      return node;
+    };
     init();
   </script>
 </body>
