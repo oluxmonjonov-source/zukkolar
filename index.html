@@ -1952,6 +1952,23 @@
       if (voiceMuted) return;
       manualSpeak(text);
     };
+     // --- SAVOLLAR FAQAT 🔊 TUGMASI BOSILGANDAGINA O'QILSIN ---
+    const manualQuizView = viewQuiz;
+    viewQuiz = function() {
+      window.speechSynthesis?.cancel();
+      const node = manualQuizView();
+      const qBox = node.children[2];
+      const speakerBtn = qBox?.children[1];
+      if (speakerBtn && (state.profile?.is_pro || state.profile?.role === 'admin')) {
+        speakerBtn.onclick = () => {
+          voiceMuted = false;
+          const muteBtn = document.querySelector('#aqlvoy-bot button');
+          if (muteBtn) muteBtn.textContent = '🔊';
+          speakFullQuestion(state.questions[state.qIdx]);
+        };
+      }
+      return node;
+    };
     init();
   </script>
 </body>
