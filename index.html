@@ -2086,6 +2086,15 @@
       }
       return node;
     }; 
+       // --- O'QUVCHILARNI FAQAT O'Z SINFIGA QAT'IY QULFLASH ---
+    const lockedBeginQuiz = beginQuiz;
+    beginQuiz = async function(subjId) {
+      if (state.profile && state.profile.role === 'student') {
+        const { data: fresh } = await sbClient.from('profiles').select('grade').eq('id', state.profile.id).single();
+        if (fresh && fresh.grade) state.profile.grade = fresh.grade;
+      }
+      return await lockedBeginQuiz(subjId);
+    };
     init();
   </script>
 </body>
