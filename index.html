@@ -52,7 +52,7 @@
       wrongList: [], aiAdvice: '', leaders: [], reports: [], allUsers: [], offline: !navigator.onLine
     };
     const REAL_SB_URL = 'https://' + 'eodqcnqjfaeovwybctak' + '.supabase.co';
-    const REAL_GROQ_URL = 'https://' + 'api.' + 'https://groq.com';
+    const REAL_GROQ_URL = 'https://' + 'api.' + 'groq.com' + '/openai/v1/chat/completions';
     const sbClient = window.supabase.createClient(REAL_SB_URL, SUPABASE_KEY);
 
     function el(tag, cls, children, props) {
@@ -316,7 +316,21 @@
       const bar = el('div', 'bg-emerald-500 h-full transition-all');
       bar.style.width = ((state.qIdx / total) * 100) + '%';
 
-      return el('div', 'bg-whi
+            return el('div', 'bg-white rounded-3xl p-6 shadow-xl max-w-2xl mx-auto mt-4', [
+        el('div', 'flex justify-between items-center mb-3', [
+          el('span', 'font-bold text-blue-600', subjName),
+          el('span', 'bg-amber-100 text-amber-800 px-3 py-1 rounded-full font-bold text-sm', 'Savol: ' + (state.qIdx + 1) + ' / ' + total)
+        ]),
+        el('div', 'w-full bg-slate-200 h-3 rounded-full mb-5 overflow-hidden', [bar]),
+        el('div', 'bg-blue-50 p-5 rounded-2xl mb-5 flex justify-between items-start gap-3', [
+          el('h3', 'text-xl sm:text-2xl font-bold', q.q),
+          state.profile.is_pro
+            ? el('button', 'bg-amber-500 text-white p-3 rounded-xl text-xl btn-3d shrink-0', '🔊', { onclick: () => speak(q.q) })
+            : el('button', 'bg-slate-300 text-slate-600 p-3 rounded-xl text-xs font-bold shrink-0', '🔒 PRO 🔊', { onclick: showProInfo })
+        ]),
+        optsBox, fbBox
+      ]);
+    }
                     async function finishLesson() {
       const p = state.profile, nick = p.ai_nick || p.name;
       if (p.is_pro && state.wrongList.length > 0) {
