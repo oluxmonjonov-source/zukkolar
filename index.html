@@ -1303,6 +1303,156 @@
       const rule = isJsonMode ? prompt : "DIQQAT: Faqat 100% sof O'ZBEK TILIDA (lotin yozuvida) javob ber! Boshqa til (turk, rus, ingliz) so'zlarini mutlaqo ishlatma. Qisqa va aniq 2 gap bilan javob ber.\n\n" + prompt;
       return await strictUzAsk(rule, isJsonMode);
     };
+        // --- YAKSHANBA HAFTALIK TAHLIL VA OCHKO SOVG'A QILISH (PODARKA) ---
+    let sundayReportData = null;
+
+    async function loadSundayStats() {
+      if (!state.profile || state.profile.role !== 'student') return;
+      const { data } = await sbClient.rpc('report');
+      if (data && data.length > 0) {
+        const sorted = [...data].sort((a, b) => b.pct - a.pct);
+        const bestSubj = SUBJECTS.find(s => s.id === sorted[0].subj);
+        const worstSubj = SUBJECTS.find(s => s.id === sorted[sorted.length - 1].subj);
+        sundayReportData = {
+          best: bestSubj ? bestSubj.icon + ' ' + bestSubj.name + ' (' + sorted[0].pct + '%)' : '',
+          worst: worstSubj ? worstSubj.icon + ' ' + worstSubj.name + ' (' + sorted[sorted.length - 1].pct + '%)' : '',
+          worstName: worstSubj ? worstSubj.name : ''
+        };
+      }
+    }
+
+    async function openGiftModal() {
+      const { data: classmates } = await sbClient.from('profiles')
+        .select('id, name, avatar, pts')
+        .eq('role', 'student')
+        .eq('grade', state.profile.grade)
+        .neq('id', state.profile.id);
+
+      if (!classmates || !classmates.length) return alert("Sinfingizda hali boshqa o'quvchilar yo'q.");
+
+      const sel = el('select', 'w-full p-3 rounded-xl border-2 border-amber-300 bg-white font-bold mb-3',
+        classmates.map(c => el('option', '', c.avatar + ' ' + c.name + ' (⭐ ' + Number(c.pts).toFixed(1) + ')', { value: c.id }))
+      );
+      const amtInp = el('input', 'w-full p-3 rounded-xl border-2 border-amber-300 font-bold mb-4 text-center', null, {
+        type: 'number', step: '0.5', min: '0.5', value: '1', placeholder: 'Nechta ball sovg‘a qilasiz?'
+      });
+
+      const overlay = el('div', 'fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50');
+      const sendBtn = el('button', 'flex-1 bg-amber-500 text-slate-900 py-3 rounded-2xl font-bold btn-3d', '🎁 Sovg‘a qilish', {
+        onclick: async () => {
+          const val = parseFloat(amtInp.value);
+          if (!val || val <= 0) return alert("To'g'ri ball kiriting!");
+          sendBtn.disabled = true;
+          const { error } = await sbClient.rpc('gift_pts', { p_to_uid: sel.value, p_amount: val });
+          if (error) { sendBtn.disabled = false; return alert(error.message); }
+          overlay.remove();
+          alert('🎉 ' + val + ' ball muvaffaqiyatli sovg‘a qilindi!');
+          await loadMe();
+        }
+      });
+
+      overlay.appendChild(el('div', 'bg-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl border-4 border-amber-400', [
+        el('div', 'text-5xl mb-2', '🎁'),
+        el('h3', 'text-xl font-bold text-slate-800 mb-1', "Do'stimga ball sovg'a qilish"),
+        el('p', 'text-xs text-slate-500 mb-4', 'Sizning balansingiz: ⭐ ' + Number(state.profile.pts).toFixed(1)),
+        sel, amtInp,
+        el('div', 'flex gap-2', [
+          sendBtn,
+          el('button', 'px-4 py-3 bg-slate-200 rounded-2xl font-bold', 'Bekor', { onclick: () => overlay.remove() })
+        ])
+      ]));
+      document.body.appendChild(overlay);
+    }
+
+    const sunLoadMe = loadMe;
+    loadMe = async function() {
+      await sunLoadMe();
+      await loadSundayStats();
+      render();
+    };
+
+    const sunViewDash = viewDashboard;
+    viewDashboard = function() {
+      const node = sunViewDash();
+      const p = state.profile;
+      const isSunday = (new Date().getDay() === 0);
+
+      if (p && p.role === 'student') {
+        // O'quvchi do'stiga ball sovg'a qilishi tugmasi
+        const giftBtn = el('button', 'w-full mb-5 bg-gradient-to-r from-pink-500 to-amber-500 text-white py-3.5 rounded-2xl font-bold text-base btn-3d', "🎁 Do'stimga ochko (ball) sovg'a qilish", {
+          onclick: openGiftModal
+        });
+        node.insertBefore(giftBtn, node.children[2]);
+
+        // Yakshanba kuni haftalik eng yaxshi va eng yomon natijalar tahlili
+        if (isSunday && sundayReportData) {
+          const sunCard = el('div', 'bg-gradient-to-r from-indigo-900 to-purple-900 text-white rounded-3xl p-5 mb-5 shadow-xl border-4 border-amber-400', [
+            el('div', 'text-xs uppercase tracking-wider text-amber-300 font-bold mb-1', '📅 YAKSHANBA HAFTALIK XULOSA'),
+            el('h3', 'text-lg font-bold mb-3', 'Salom, ' + (p.ai_nick || p.name) + '! Haftalik natijalaring:'),
+            el('div', 'bg-emerald-500/20 border border-emerald-400 p-3 rounded-2xl mb-2 text-sm', '🏆 Eng yaxshi natijang: ' + sundayReportData.best),
+            el('div', 'bg-rose-500/20 border border-rose-400 p-3 rounded-2xl mb-3 text-sm', '📉 Eng past natijang: ' + sundayReportData.worst),
+            el('p', 'text-xs text-amber-200 font-bold', '🤖 Aqlvoy maslahati: Kelasi haftada "' + sundayReportData.worstName + '" fani ustida ko\'proq ishla, shunda chempion bo\'lasan!')
+          ]);
+          node.insertBefore(sunCard, node.children[1]);
+        }
+      }
+      return node;
+    };
+
+    // Ustoz va Boss Admin panelida o'quvchiga rag'bat ochkosi (podarka) berish
+    const giftViewAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = giftViewAdmin();
+      const rowsContainer = node.lastChild;
+      if (rowsContainer && rowsContainer.children) {
+        const p = state.profile;
+        const isBoss = p.role === 'admin';
+        const list = isBoss ? state.allUsers : state.allUsers.filter(u => u.grade === p.grade && u.role === 'student');
+        Array.from(rowsContainer.children).forEach((rowEl, idx) => {
+          const u = list[idx];
+          if (u && u.role === 'student') {
+            const rightBox = rowEl.firstChild?.children[1];
+            if (rightBox) {
+              const rewardBtn = el('button', 'mt-1 bg-pink-600 text-white px-2.5 py-1 rounded-lg text-xs font-bold shadow', '🎁 +1 ball sovg‘a', {
+                onclick: async () => {
+                  if (!confirm(u.name + ' ga 1.0 rag‘bat balli sovg‘a qilasizmi?')) return;
+                  const { error } = await sbClient.rpc('reward_pts', { p_to_uid: u.id, p_amount: 1 });
+                  if (error) return alert(error.message);
+                  alert('🎉 ' + u.name + ' ga +1.0 ball sovg‘a qilindi!');
+                  await openAdmin();
+                }
+              });
+              rightBox.appendChild(rewardBtn);
+            }
+          }
+        });
+      }
+      return node;
+    };
+    // --- BOSS ADMIN UCHUN CHEKSIZ OCHKO (BALL) ---
+    const infLoadMe = loadMe;
+    loadMe = async function() {
+      await infLoadMe();
+      if (state.profile && state.profile.role === 'admin') {
+        state.profile.pts = 999999;
+        render();
+      }
+    };
+
+    const infViewDash = viewDashboard;
+    viewDashboard = function() {
+      const node = infViewDash();
+      if (state.profile && state.profile.role === 'admin') {
+        const headerRight = node.children[1]?.children[1];
+        if (headerRight && !headerRight.querySelector('.inf-pts')) {
+          headerRight.insertBefore(el('div', 'inf-pts bg-amber-100 border-2 border-amber-400 px-4 py-2 rounded-2xl text-center shadow', [
+            el('span', 'text-xs text-amber-800 font-bold block', 'BOSS BALL'),
+            el('span', 'text-lg font-bold text-amber-600', '♾️ Cheksiz')
+          ]), headerRight.firstChild);
+        }
+      }
+      return node;
+    };
     init();
   </script>
 </body>
