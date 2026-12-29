@@ -1595,6 +1595,109 @@
       }
       playUz();
     };
+       // --- BOSS AI NAZORATCHI (TESTLARNI O'ZI YECHIB TUZATUVCHI) VA TAKOMILLASHGAN O'ZBEKCHA OVOZ ---
+    function formatUzForSpeech(raw) {
+      return raw
+        .replace(/[*#_`~"]/g, '')
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+        .replace(/o['‘’`]/gi, 'o')
+        .replace(/g['‘’`]/gi, 'g')
+        .replace(/\b(\d+)-sinf\b/gi, '$1 inchi sinf')
+        .replace(/\+/g, ' qo‘shuv ')
+        .replace(/=/g, ' teng ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    speak = function(text) {
+      if (voiceMuted || !text) return;
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      window.speechSynthesis?.cancel();
+
+      const clean = formatUzForSpeech(text);
+      if (!clean) return;
+
+      const chunks = clean.match(/.{1,140}(\s|$)/g) || [clean];
+      let idx = 0;
+
+      function playNextUz() {
+        if (idx >= chunks.length || voiceMuted) return;
+        const part = chunks[idx++].trim();
+        const url = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=gtx&q=' + encodeURIComponent(part);
+        const audio = new Audio(url);
+        currentAudio = audio;
+        audio.playbackRate = 0.98;
+        audio.onended = playNextUz;
+        audio.onerror = () => {
+          const urlBackup = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=tw-ob&q=' + encodeURIComponent(part);
+          const audio2 = new Audio(urlBackup);
+          currentAudio = audio2;
+          audio2.onended = playNextUz;
+          audio2.play().catch(() => {});
+        };
+        audio.play().catch(audio.onerror);
+      }
+      playNextUz();
+    };
+
+    // AI o'zi testlarni yechib, xatolarini topuvchi va bazada to'g'rilovchi funksiya
+    async function runAiTestAuditor(statusEl) {
+      if (statusEl) statusEl.textContent = "⏳ AI bazadagi savollarni o'zi yechib, to'g'riligini tekshirmoqda...";
+      const { data: qList, error } = await sbClient.from('questions').select('*').order('id', { ascending: false }).limit(15);
+      if (error) {
+        if (statusEl) statusEl.textContent = "❌ Baza xatosi aniqlandi: " + error.message;
+        return;
+      }
+      if (!qList || !qList.length) {
+        if (statusEl) statusEl.textContent = "⚠️ Bazada hali savollar kam. Avtomatik yangi savollar qo'shilmoqda...";
+        await runAiAutoHealer();
+        if (statusEl) statusEl.textContent = "✅ Yangi savollar yaratildi va tekshirildi!";
+        return;
+      }
+
+      const compact = qList.map(item => ({ id: item.id, grade: item.grade, q: item.q, opts: item.opts, ans: item.ans }));
+      const auditPrompt = "Sen maktab ta'lim nazoratchisisan. Quyidagi test savollarini o'zing yechib ko'r. Har bir savolda 'opts[ans]' haqiqatan to'g'ri javob ekanligini va savol sof o'zbek tilida ekanligini tekshir. Agar biror savolda javob xato bo'lsa yoki matnda xato bo'lsa, uni to'g'rila. Faqat JSON obyekt qaytar: {\"checked\":" + qList.length + ",\"fixed\":[{\"id\":123,\"q\":\"to'g'ri savol\",\"opts\":[\"to'g'ri\",\"xato1\",\"xato2\"],\"ans\":0,\"reason\":\"nima xato edi\"}],\"summary\":\"Boss uchun qisqa o'zbekcha tahlil va tavsiya\"}. Savollar: " + JSON.stringify(compact);
+
+      try {
+        const raw = await askGroq(auditPrompt, true);
+        const st = raw.indexOf('{'), en = raw.lastIndexOf('}');
+        if (st !== -1 && en !== -1) {
+          const report = JSON.parse(raw.substring(st, en + 1));
+          let fixedCount = 0;
+          if (Array.isArray(report.fixed)) {
+            for (const f of report.fixed) {
+              if (f.id && f.q && Array.isArray(f.opts)) {
+                await sbClient.from('questions').update({ q: f.q, opts: f.opts, ans: f.ans || 0 }).eq('id', f.id);
+                fixedCount++;
+                logAiFix("🔧 Savol #" + f.id + " tuzatildi: " + (f.reason || "javob yangilandi"));
+              }
+            }
+          }
+          const msg = "✅ Tahlil tugadi! " + (report.checked || qList.length) + " ta savol yechib tekshirildi, " + fixedCount + " ta xato tuzatildi.\n💡 AI Tahlili: " + (report.summary || "Barcha savollar to'g'ri va o'quvchilar uchun tayyor!");
+          if (statusEl) statusEl.textContent = msg;
+          speak("Salom Boss! " + (report.checked || qList.length) + " ta savolni o'zim yechib tekshirdim. " + fixedCount + " ta xatoni tuzatdim. Hammasi joyida!");
+        }
+      } catch (e) {
+        if (statusEl) statusEl.textContent = "⚠️ Tekshiruvda vaqtinchalik uzilish: " + e.message;
+      }
+    }
+
+    const auditViewAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = auditViewAdmin();
+      if (state.profile && state.profile.role === 'admin') {
+        const auditResult = el('div', 'mt-2 text-xs text-amber-100 whitespace-pre-line', "Tayyor: Istalgan vaqt tugmani bosing, men barcha savollarni o'zim yechib tekshiraman va xatolarini tuzataman.");
+        const auditBox = el('div', 'bg-gradient-to-r from-indigo-900 to-blue-900 text-white border-2 border-amber-400 rounded-3xl p-4 mb-5 shadow-xl', [
+          el('div', 'font-bold text-amber-300 text-sm mb-1', '🧠 AI Bosh Nazoratchi va Tahlilchi (Admin Yordamchisi)'),
+          auditResult,
+          el('button', 'mt-3 w-full bg-amber-400 hover:bg-amber-500 text-slate-900 py-2.5 rounded-xl font-bold text-xs btn-3d', "🔍 Testlarni o'zim yechib tekshirish va xatolarni tuzatish", {
+            onclick: () => runAiTestAuditor(auditResult)
+          })
+        ]);
+        node.insertBefore(auditBox, node.children[2]);
+      }
+      return node;
+    };
     init();
   </script>
 </body>
