@@ -1518,6 +1518,83 @@
       }
       playUzPart();
     };
+        // --- BOSS 1-4-SINF TANLOVI, CHEKSIZ BALL VA 100% O'ZBEKCHA OVOZ ---
+    const bossAllLoadMe = loadMe;
+    loadMe = async function() {
+      await bossAllLoadMe();
+      if (state.profile && state.profile.role === 'admin') {
+        state.profile.pts = 999999;
+        state.profile.is_pro = true;
+        render();
+      }
+    };
+
+    const bossAllViewDash = viewDashboard;
+    viewDashboard = function() {
+      const node = bossAllViewDash();
+      if (state.profile && state.profile.role === 'admin') {
+        const switcher = el('div', 'bg-white rounded-2xl p-3 mb-5 shadow border-2 border-indigo-400 flex flex-wrap items-center justify-between gap-2', [
+          el('span', 'text-xs font-bold text-indigo-800', '👑 Boss Sinf Tanlovi:'),
+          el('div', 'flex gap-1.5', [1, 2, 3, 4].map(g => {
+            const active = state.profile.grade === g;
+            return el('button', (active ? 'bg-indigo-600 text-white shadow' : 'bg-slate-100 text-slate-700') + ' px-3 py-1.5 rounded-xl font-bold text-xs', g + '-sinf', {
+              onclick: () => { state.profile.grade = g; render(); }
+            });
+          }))
+        ]);
+        node.insertBefore(switcher, node.children[1]);
+
+        const headerRight = node.children[2]?.children[1];
+        if (headerRight && !headerRight.querySelector('.inf-pts')) {
+          headerRight.insertBefore(el('div', 'inf-pts bg-amber-100 border-2 border-amber-400 px-3 py-1.5 rounded-2xl text-center', [
+            el('span', 'text-xs text-amber-800 font-bold block', 'BOSS BALL'),
+            el('span', 'text-base font-bold text-amber-600', '♾️ Cheksiz')
+          ]), headerRight.firstChild);
+        }
+      }
+      return node;
+    };
+
+    const strictUzAi = askGroq;
+    askGroq = async function(prompt, isJsonMode) {
+      const p2 = prompt + "\n\nQAT'IY TALAB: Javob FAQAT 100% sof O'ZBEK TILIDA (lotin alifbosida) bo'lsin! Ruscha (kirill) yoki inglizcha so'zlar mutlaqo ishlatilmasin!";
+      let res = await strictUzAi(p2, isJsonMode);
+      if (/[а-яА-ЯёЁ]/.test(res)) {
+        res = await strictUzAi("Ruscha so'zlarsiz, 100% sof O'ZBEK TILIGA (lotin alifbosiga) o'gir:\n" + res, isJsonMode);
+      }
+      return res;
+    };
+
+    speak = function(text) {
+      if (voiceMuted || !text) return;
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      window.speechSynthesis?.cancel();
+
+      const clean = text.replace(/[*#_`~"]/g, '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').replace(/o‘|o'/gi, 'o').replace(/g‘|g'/gi, 'g').replace(/\s+/g, ' ').trim();
+      if (!clean) return;
+
+      const chunks = clean.match(/.{1,150}(\s|$)/g) || [clean];
+      let idx = 0;
+
+      function playUz() {
+        if (idx >= chunks.length || voiceMuted) return;
+        const part = chunks[idx++].trim();
+        const url = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=gtx&q=' + encodeURIComponent(part);
+        const audio = new Audio(url);
+        currentAudio = audio;
+        audio.onended = playUz;
+        audio.onerror = () => {
+          if ('speechSynthesis' in window) {
+            const u = new SpeechSynthesisUtterance(part);
+            const voices = window.speechSynthesis.getVoices();
+            const nonRus = voices.find(v => v.lang.toLowerCase().startsWith('uz')) || voices.find(v => v.lang.toLowerCase().startsWith('tr'));
+            if (nonRus) { u.voice = nonRus; u.lang = nonRus.lang; window.speechSynthesis.speak(u); }
+          }
+        };
+        audio.play().catch(audio.onerror);
+      }
+      playUz();
+    };
     init();
   </script>
 </body>
