@@ -1698,6 +1698,48 @@
       }
       return node;
     };
+      // --- 2, 3, 4-SINFLAR SAVOLLARINI 100% OCHISH VA BAZADAN TO'G'RIDAN-TO'G'RI YUKLASH ---
+    beginQuiz = async function(subjId) {
+      const targetGrade = state.profile.grade || 1;
+      const seenArr = state.profile.seen_q || [];
+
+      // 1. Tanlangan sinf (1, 2, 3 yoki 4-sinf) bo'yicha bazadan savollarni olish
+      let { data: dbQs } = await sbClient.from('questions')
+        .select('*')
+        .eq('grade', targetGrade)
+        .eq('subj', subjId)
+        .limit(30);
+
+      let rawList = (dbQs || []).filter(q => !seenArr.includes(q.id)).slice(0, 10);
+
+      // 2. Agar bu sinfda hali savollar kam bo'lsa, Aqlvoy darhol 10 ta yangi savol tuzadi
+      if (rawList.length < 10) {
+        const sName = subjId === 0 ? 'Umumiy bilimlar' : (SUBJECTS.find(s => s.id === subjId)?.name || 'Matematika');
+        const app = document.getElementById('app'); app.innerHTML = '';
+        app.appendChild(el('div', 'text-center mt-20 text-2xl font-bold text-indigo-600 animate-pulse', '🤖 Aqlvoy ' + targetGrade + '-sinf "' + sName + '" fanidan yangi savollar tuzmoqda...'));
+        try {
+          const prompt = targetGrade + '-sinf o\'quvchisi uchun "' + sName + '" fanidan O\'zbekiston maktab dasturi asosida 10 ta yangi, qiziqarli va oson test savoli tuz. Javoblar faqat sof o\'zbek tilida (lotin alifbosida) bo\'lsin. Faqat JSON massiv qaytar: [{"q":"savol","opts":["to\'g\'ri javob","xato 1","xato 2"],"exp":"qisqa izoh"}]';
+          const aiText = await askGroq(prompt, true);
+          const st = aiText.indexOf('['), en = aiText.lastIndexOf(']');
+          if (st !== -1 && en !== -1) {
+            const generated = JSON.parse(aiText.substring(st, en + 1));
+            const rows = generated.map(g => ({ grade: targetGrade, subj: subjId, wk: 1, q: g.q, opts: g.opts, ans: 0, exp: g.exp }));
+            const { data: inserted } = await sbClient.from('questions').insert(rows).select();
+            rawList = (inserted && inserted.length) ? inserted : rows.map((r, i) => ({ ...r, id: Date.now() + i }));
+          }
+        } catch (e) { console.log(e); }
+      }
+
+      if (!rawList.length) return alert("Savollar yuklanmadi, internetni tekshirib qayta bosing!");
+
+      state.questions = rawList.map(item => {
+        const indexed = item.opts.map((text, idx) => ({ text, origIdx: idx })).sort(() => Math.random() - 0.5);
+        return { ...item, shuffled: indexed };
+      });
+      state.activeSubj = subjId; state.qIdx = 0; state.sessionPts = 0; state.wrongList = []; state.aiAdvice = ''; state.view = 'quiz';
+      render();
+      if (state.profile.is_pro) speakFullQuestion(state.questions[0]);
+    };
     init();
   </script>
 </body>
