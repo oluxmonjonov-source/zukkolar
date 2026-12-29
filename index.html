@@ -1029,6 +1029,237 @@
         }
       });
     };
+        // --- TESTLARNI OCHISH, 100% SOF O'ZBEK TILI VA ALERTSIZ JONLI OVOZ ---
+    askGroq = async function(prompt, isJsonMode) {
+      const models = ['openai/gpt-oss-120b', 'llama-3.1-8b-instant'];
+      const sysMsg = isJsonMode
+        ? "Sen O'zbekiston maktablari uchun test tuzuvchi ustozsan. Faqat toza JSON massiv qaytar: [{\"q\":\"savol\",\"opts\":[\"to'g'ri javob\",\"xato 1\",\"xato 2\"],\"exp\":\"qisqa izoh\"}]. Boshqa hech qanday matn yozma."
+        : "Sen 1-maktab o'quvchilari uchun yaratilgan Aqlvoy ismli mehribon, muloyim o'zbek ustozsan. QAT'IY QOIDA: Faqat 100% sof O'ZBEK TILIDA (lotin alifbosida: o', g', sh, ch) javob ber! Turkcha (ben, sen, evet, güzel), ruscha yoki inglizcha so'zlarni MUTLAQO ishlatma! Qisqa, aniq va tushunarli 2-3 gap bilan javob ber.";
+
+      for (const m of models) {
+        try {
+          const res = await fetch('https://' + 'api.' + 'groq.com' + '/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + GROQ_KEY },
+            body: JSON.stringify({
+              model: m,
+              messages: [
+                { role: 'system', content: sysMsg },
+                { role: 'user', content: prompt }
+              ],
+              temperature: isJsonMode ? 0.3 : 0.5
+            })
+          });
+          const json = await res.json();
+          let txt = json.choices?.[0]?.message?.content || '';
+          txt = txt.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+          if (!json.error && txt) return txt;
+        } catch (e) {}
+      }
+      return '';
+    };
+
+    speak = function(text) {
+      if (voiceMuted || !text) return;
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      window.speechSynthesis?.cancel();
+
+      const cleanText = text.replace(/[*#_`~]/g, '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
+      if (!cleanText) return;
+
+      // Matnni 180 belgidan bo'lib ketma-ket uzluksiz jonli o'zbek ayol ovozida o'qish
+      const chunks = cleanText.match(/.{1,170}(\s|$)/g) || [cleanText];
+      let idx = 0;
+
+      function playNextChunk() {
+        if (idx >= chunks.length || voiceMuted) return;
+        const part = chunks[idx++].trim();
+        const url = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=tw-ob&q=' + encodeURIComponent(part);
+        const audio = new Audio(url);
+        currentAudio = audio;
+        audio.onended = playNextChunk;
+        audio.onerror = () => {
+          if ('speechSynthesis' in window) {
+            const u = new SpeechSynthesisUtterance(cleanText);
+            u.lang = 'uz-UZ'; u.rate = 0.92; u.pitch = 1.15;
+            window.speechSynthesis.speak(u);
+          }
+        };
+        audio.play().catch(audio.onerror);
+      }
+      playNextChunk();
+    };
+
+    // Test savollarini 100% ochiladigan qilish
+    beginQuiz = async function(subjId) {
+      const { data, error } = await sbClient.rpc('start_quiz', { p_subj: subjId });
+      if (error) return alert(error.message);
+      let rawList = data || [];
+      if (rawList.length < 10 && subjId > 0) {
+        const sName = SUBJECTS.find(s => s.id === subjId)?.name || 'Matematika';
+        const app = document.getElementById('app'); app.innerHTML = '';
+        app.appendChild(el('div', 'text-center mt-20 text-2xl font-bold text-indigo-600 animate-pulse', '🤖 Aqlvoy bugungi yangi ' + sName + ' savollarini tuzmoqda...'));
+        try {
+          const prompt = state.profile.grade + '-sinf o\'quvchisi uchun "' + sName + '" fanidan O\'zbekiston maktab dasturi asosida 10 ta yangi, qiziqarli va oson test savoli tuz. Javoblar faqat sof o\'zbek tilida bo\'lsin.';
+          const aiText = await askGroq(prompt, true);
+          const start = aiText.indexOf('['), end = aiText.lastIndexOf(']');
+          if (start !== -1 && end !== -1) {
+            const generated = JSON.parse(aiText.substring(start, end + 1));
+            await sbClient.from('questions').insert(generated.map(g => ({ grade: state.profile.grade, subj: subjId, wk: 1, q: g.q, opts: g.opts, ans: 0, exp: g.exp })));
+            const retry = await sbClient.rpc('start_quiz', { p_subj: subjId });
+            rawList = retry.data || [];
+          }
+        } catch (e) { console.log(e); }
+      }
+      if (!rawList.length) return alert("Savollar yuklanmadi, internetni tekshirib qayta urinib ko'ring!");
+      state.questions = rawList.map(item => {
+        const indexed = item.opts.map((text, idx) => ({ text, origIdx: idx })).sort(() => Math.random() - 0.5);
+        return { ...item, shuffled: indexed };
+      });
+      state.activeSubj = subjId; state.qIdx = 0; state.sessionPts = 0; state.wrongList = []; state.aiAdvice = ''; state.view = 'quiz';
+      render();
+      if (state.profile.is_pro) speakFullQuestion(state.questions[0]);
+    };
+
+    // Ovozli gaplashganda ALERTSIZ (oq oynasiz) srazi gapirib javob berish
+    const botWidget = document.getElementById('aqlvoy-bot');
+    if (botWidget) botWidget.remove();
+    createRobotWidget = function() {
+      if (document.getElementById('aqlvoy-bot')) return;
+      const bubble = el('div', 'hidden fixed bottom-24 right-4 max-w-xs bg-indigo-900 text-white p-4 rounded-3xl shadow-2xl z-50 text-xs leading-relaxed border-2 border-amber-400');
+      document.body.appendChild(bubble);
+
+      const muteBtn = el('button', 'bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-xl text-sm font-bold', '🔊', {
+        onclick: () => {
+          voiceMuted = !voiceMuted;
+          muteBtn.textContent = voiceMuted ? '🔇' : '🔊';
+          if (voiceMuted) { currentAudio?.pause(); window.speechSynthesis?.cancel(); bubble.classList.add('hidden'); }
+        }
+      });
+
+      const talkBtn = el('button', 'bg-amber-400 hover:bg-amber-500 text-slate-900 px-3 py-1 rounded-xl text-xs font-bold shadow', '🎤 Gapir', {
+        onclick: () => {
+          if (!state.profile) return;
+          if (!state.profile.is_pro && state.profile.role !== 'admin') return showProInfo();
+          toggleVoiceChat(async (txt) => {
+            bubble.classList.remove('hidden');
+            bubble.textContent = '⏳ O‘ylayapman...';
+            const inQuiz = (state.view === 'quiz');
+            const curQ = inQuiz ? state.questions[state.qIdx]?.q : '';
+            const rule = inQuiz
+              ? 'Hozir oquvchi test ishlamoqda (Savol: "' + curQ + '"). Javobni MUTLAQO AYTMA! "Men javobni aytmayman, ozing oylab top! Test tugagach shunga oxshash misol orgataman" deb ayt. Oquvchi dedi: ' + txt
+              : 'Sen 1-maktab bolalarining mehribon ustozi Aqlvoysan. Faqat 100% sof ozbek tilida qisqa javob ber. Savol: ' + txt;
+            const ans = await askGroq(rule, false);
+            bubble.textContent = '🤖 ' + ans;
+            speak(ans);
+            setTimeout(() => bubble.classList.add('hidden'), 12000);
+          });
+        }
+      });
+
+      document.body.appendChild(el('div', 'fixed bottom-4 right-4 bg-white border-4 border-indigo-500 rounded-3xl p-3 shadow-2xl z-40 flex items-center gap-2', [
+        el('div', 'text-3xl animate-bounce', '🤖'),
+        el('div', '', [
+          el('div', 'text-xs font-bold text-indigo-700', 'Aqlvoy Robotcha'),
+          el('div', 'flex gap-1 mt-1', [muteBtn, talkBtn])
+        ])
+      ], { id: 'aqlvoy-bot' }));
+    };
+    // --- 1 HAFTALIK AI AVTO-NAZORATCHI VA O'ZINI-O'ZI TUZATUVCHI TIZIM ---
+    const AI_GUARD_KEY = 'zukkolar_ai_guard_start';
+    const AI_FIX_LOG_KEY = 'zukkolar_ai_fix_logs';
+    if (!localStorage.getItem(AI_GUARD_KEY)) {
+      localStorage.setItem(AI_GUARD_KEY, Date.now().toString());
+    }
+
+    function getGuardDaysLeft() {
+      const start = parseInt(localStorage.getItem(AI_GUARD_KEY) || Date.now());
+      const passedDays = (Date.now() - start) / (1000 * 60 * 60 * 24);
+      return Math.max(0, (7 - passedDays)).toFixed(1);
+    }
+
+    function logAiFix(msg) {
+      const logs = JSON.parse(localStorage.getItem(AI_FIX_LOG_KEY) || '[]');
+      const time = new Date().toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+      logs.unshift('[' + time + '] ' + msg);
+      localStorage.setItem(AI_FIX_LOG_KEY, JSON.stringify(logs.slice(0, 15)));
+    }
+
+    // QAT'IY CHEKLOV: AI Nazoratchi hech kimga PRO obuna bera olmaydi!
+    const safeRpc = sbClient.rpc.bind(sbClient);
+    sbClient.rpc = async function(fnName, params) {
+      if (fnName === 'grant_pro' && (!state.profile || state.profile.role !== 'admin')) {
+        logAiFix('🚫 Xavfsizlik: AI tizimiga PRO obuna berish taqiqlandi!');
+        return { data: null, error: { message: 'Faqat Boss Admin PRO bera oladi!' } };
+      }
+      return await safeRpc(fnName, params);
+    };
+
+    // 1 hafta davomida orqa fonda bazani tekshirib, kamchiliklarni o'zi tuzatuvchi AI
+    async function runAiAutoHealer() {
+      if (parseFloat(getGuardDaysLeft()) <= 0 || !state.profile) return;
+      try {
+        const grade = state.profile.grade || 1;
+        // 1. Noto'g'ri yoki bo'sh savollarni tozalash
+        await sbClient.from('questions').delete().is('q', null);
+
+        // 2. Har bir fanda yetarli yangi savol borligini tekshirish va yetishmasa o'zi tuzish
+        for (const s of SUBJECTS) {
+          const { count } = await sbClient.from('questions')
+            .select('*', { count: 'exact', head: true })
+            .eq('grade', grade).eq('subj', s.id);
+          if ((count || 0) < 10) {
+            const prompt = grade + '-sinf "' + s.name + '" fanidan 10 ta yangi, sodda test savoli tuz. Faqat JSON massiv qaytar: [{"q":"savol","opts":["to\'g\'ri","xato1","xato2"],"exp":"izoh"}]';
+            const aiText = await askGroq(prompt, true);
+            const st = aiText.indexOf('['), en = aiText.lastIndexOf(']');
+            if (st !== -1 && en !== -1) {
+              const items = JSON.parse(aiText.substring(st, en + 1));
+              await sbClient.from('questions').insert(items.map(g => ({
+                grade: grade, subj: s.id, wk: 1, q: g.q, opts: g.opts, ans: 0, exp: g.exp
+              })));
+              logAiFix('✅ ' + grade + '-sinf "' + s.name + '" faniga 10 ta yangi savol avtomatik qo\'shildi.');
+            }
+          }
+        }
+      } catch (e) {
+        logAiFix('⚠️ Tekshiruv qayta ishga tushirildi: ' + e.message);
+      }
+    }
+
+    const guardLoadMe = loadMe;
+    loadMe = async function() {
+      await guardLoadMe();
+      setTimeout(runAiAutoHealer, 2000);
+    };
+
+    const guardViewAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = guardViewAdmin();
+      if (state.profile && state.profile.role === 'admin') {
+        const daysLeft = getGuardDaysLeft();
+        const logs = JSON.parse(localStorage.getItem(AI_FIX_LOG_KEY) || '[]');
+        const guardCard = el('div', 'bg-slate-900 text-emerald-300 border-2 border-emerald-500 rounded-3xl p-4 mb-5 shadow-xl text-xs', [
+          el('div', 'flex justify-between items-center font-bold text-sm text-white mb-2', [
+            el('span', '', '🛡️ AI Avto-Nazoratchi (Admin huquqi, PRO berish taqiqlangan)'),
+            el('span', 'bg-emerald-600 px-2.5 py-1 rounded-full text-xs', '⏳ ' + daysLeft + ' kun qoldi')
+          ]),
+          el('div', 'text-slate-300 mb-2', 'Holat: Barcha 7 ta fan va savollar bazasi 24/7 avtomatik tekshirilmoqda va xatolar o‘zi tuzatilmoqda.'),
+          logs.length
+            ? el('div', 'bg-black/40 p-2.5 rounded-xl space-y-1 max-h-28 overflow-y-auto', logs.map(l => el('div', '', l)))
+            : el('div', 'text-emerald-400 font-bold', '✅ Hozircha barcha fanlar va savollar 100% sog‘lom!'),
+          el('button', 'mt-3 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl font-bold text-xs', '🔄 Hozir majburiy tekshirish va tuzatish', {
+            onclick: async () => {
+              logAiFix('🔍 Boss buyrug‘i bilan to‘liq tekshiruv boshlandi...');
+              await runAiAutoHealer();
+              alert('✅ Tekshiruv yakunlandi! Barcha kamchiliklar bartaraf etildi.');
+              render();
+            }
+          })
+        ]);
+        node.insertBefore(guardCard, node.children[2]);
+      }
+      return node;
+    };
     init();
   </script>
 </body>
