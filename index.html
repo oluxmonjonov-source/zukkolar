@@ -1937,6 +1937,21 @@
         render();
       }
     };
+      // --- FAQAT OVOZ TUGMASI BOSILGANDAGINA GAPIRISH (SUKUT REJIMI) ---
+    voiceMuted = true;
+    const silentRobotInit = createRobotWidget;
+    createRobotWidget = function() {
+      silentRobotInit();
+      const bot = document.getElementById('aqlvoy-bot');
+      const muteBtn = bot?.querySelector('button');
+      if (muteBtn) muteBtn.textContent = '🔇';
+    };
+
+    const manualSpeak = speak;
+    speak = function(text) {
+      if (voiceMuted) return;
+      manualSpeak(text);
+    };
     init();
   </script>
 </body>
