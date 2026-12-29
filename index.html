@@ -944,6 +944,21 @@
       }
       return node;
     };
+       // --- GROQ AI ULANISHINI 100% TO'G'RILASH ---
+    askGroq = async function(prompt) {
+      const res = await fetch('https://' + 'api.' + 'groq.com' + '/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + GROQ_KEY },
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.7
+        })
+      });
+      const json = await res.json();
+      if (json.error) { alert("AI Xatosi: " + json.error.message); return ''; }
+      return json.choices?.[0]?.message?.content || '';
+    };
     init();
   </script>
 </body>
