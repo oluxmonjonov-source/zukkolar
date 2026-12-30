@@ -2112,6 +2112,87 @@
       });
       return node;
     };
+     // --- 1-MAKTAB TAKOMILLASHTIRISH (1-QISM): A, B, V, G SINFLAR VA PRO NAZORATI ---
+    function getClassLetter(uid) {
+      return localStorage.getItem('zukko_letter_' + uid) || 'A';
+    }
+
+    const letterViewAuth = viewAuth;
+    viewAuth = function() {
+      const node = letterViewAuth();
+      const letterSel = el('select', 'w-full p-3.5 rounded-2xl border-2 border-slate-200 mb-3 bg-white font-bold', [
+        el('option', '', 'A-sinf (masalan: 1-A)', { value: 'A' }),
+        el('option', '', 'B-sinf (masalan: 1-B)', { value: 'B' }),
+        el('option', '', 'V-sinf (masalan: 1-V)', { value: 'V' }),
+        el('option', '', 'G-sinf (masalan: 1-G)', { value: 'G' })
+      ], { id: 'reg-letter-sel' });
+
+      const formBox = node.querySelector('form') || node.lastChild;
+      if (formBox && formBox.children.length > 4) {
+        formBox.insertBefore(letterSel, formBox.children[2]);
+        const submitBtn = formBox.querySelector('button[type="submit"]') || formBox.lastChild;
+        if (submitBtn) {
+          const oldSub = submitBtn.onclick;
+          submitBtn.onclick = async (e) => {
+            localStorage.setItem('zukko_pending_letter', letterSel.value);
+            if (oldSub) await oldSub(e);
+          };
+        }
+      }
+      return node;
+    };
+
+    const letterLoadMe = loadMe;
+    loadMe = async function() {
+      await letterLoadMe();
+      if (state.profile) {
+        const pending = localStorage.getItem('zukko_pending_letter');
+        if (pending) {
+          localStorage.setItem('zukko_letter_' + state.profile.id, pending);
+          localStorage.removeItem('zukko_pending_letter');
+        }
+      }
+    };
+    // --- 1-MAKTAB TAKOMILLASHTIRISH (2-QISM): UY VAZIFASI REPETITORI VA PRO IMKONIYATLARI ---
+    async function openHomeworkTutor() {
+      if (!state.profile.is_pro && state.profile.role !== 'admin') {
+        return showProInfo();
+      }
+      const task = prompt("📚 Uy vazifasida qaysi misol yoki qoidaga tushunmayapsiz? Yozing (Aqlvoy tayyor javob bermaydi, yechish yo'lini o'rgatadi!):");
+      if (!task) return;
+      const g = state.profile.grade || 1;
+      const guide = await askGroq(
+        "Sen 1-maktabning mehribon repetitor ustozi Aqlvoysan. " + g + "-sinf o'quvchisi uy vazifasidan yordam so'radi: \"" + task + "\". " +
+        "QAT'IY QOIDA: Tayyor yakuniy javobni shunchaki yozib berma! Bolaga o'zi yechishi uchun qadamma-qadam tushuntir va oxirida o'xshash kichik misol ber. Faqat 100% sof o'zbek tilida, sodda yoz.",
+        false
+      );
+      if (!voiceMuted) speak(guide);
+      alert("📚 AQLVOY REPETITOR YORDAMI:\n\n" + guide);
+    }
+
+    const tutorViewDash = viewDashboard;
+    viewDashboard = function() {
+      const node = tutorViewDash();
+      const p = state.profile;
+      const letter = getClassLetter(p.id);
+      const isPro = p.is_pro || p.role === 'admin';
+
+      // Sinf harfini (masalan: 1-A sinf) tepada chiroyli ko'rsatish
+      const badgeRow = node.querySelector('.flex-wrap.gap-1.mt-1');
+      if (badgeRow && badgeRow.firstChild) {
+        badgeRow.firstChild.textContent = '📚 ' + p.grade + '-' + letter + ' sinf';
+        if (!badgeRow.querySelector('.pro-status-pill')) {
+          badgeRow.appendChild(el('span', 'pro-status-pill ' + (isPro ? 'bg-amber-400 text-slate-900' : 'bg-slate-200 text-slate-600') + ' px-2.5 py-0.5 rounded-full text-xs font-bold', isPro ? '👑 PRO FAOL' : '🔒 Oddiy tarif'));
+        }
+      }
+
+      // Uy vazifasi repetitori tugmasi
+      const tutorBtn = el('button', 'w-full mb-5 bg-gradient-to-r from-sky-600 to-indigo-700 text-white py-3.5 rounded-2xl font-bold text-sm btn-3d shadow', isPro ? '📚 Uy vazifasi Repetitori (Aqlvoy yordami)' : '🔒 Uy vazifasi Repetitori (PRO obuna)', {
+        onclick: openHomeworkTutor
+      });
+      node.insertBefore(tutorBtn, node.children[3]);
+      return node;
+    };
     init();
   </script>
 </body>
