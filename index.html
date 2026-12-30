@@ -2636,7 +2636,56 @@
               await loadMe();
             } else { alert('💡 Xato! "' + pick.en + '" so‘zining tarjimasi "' + pick.uz + '" edi.'); }
           }
-    init();
+    // --- KUNLIK O'YIN LIMITI (DUEL 2 MARTA, TINGLASH 3 MARTA) VA BOSS BALL TAHRIRLASH ---
+    const origDuel = startDuelGame;
+    startDuelGame = async function() {
+      const key = 'duel_cnt_' + state.profile.id + '_' + new Date().toISOString().slice(0, 10);
+      const cnt = parseInt(localStorage.getItem(key) || '0');
+      if (cnt >= 2 && state.profile.role !== 'admin') {
+        return alert("⚔️ Bugungi 2 ta Duel o'yinini o'ynab bo'ldingiz! Ertaga yana o'ynashingiz mumkin.");
+      }
+      localStorage.setItem(key, String(cnt + 1));
+      return await origDuel();
+    };
+
+    const origListen = startListeningGame;
+    startListeningGame = async function() {
+      const key = 'listen_cnt_' + state.profile.id + '_' + new Date().toISOString().slice(0, 10);
+      const cnt = parseInt(localStorage.getItem(key) || '0');
+      if (cnt >= 3 && state.profile.role !== 'admin') {
+        return alert("🎧 Bugungi 3 ta Tinglab topish o'yinini bajarib bo'ldingiz! Ertaga yana davom etamiz.");
+      }
+      localStorage.setItem(key, String(cnt + 1));
+      return await origListen();
+    };
+
+    // Boss Admin panelida o'quvchi ballini tahrirlash tugmasi
+    const editPtsAdmin = viewAdmin;
+    viewAdmin = function() {
+      const node = editPtsAdmin();
+      if (state.profile && state.profile.role === 'admin') {
+        const rows = node.lastChild?.children || [];
+        Array.from(rows).forEach((row, i) => {
+          const u = state.allUsers[i];
+          if (u && u.role === 'student') {
+            const btnBox = row.firstChild?.children[1];
+            if (btnBox && !btnBox.querySelector('.edit-pts-btn')) {
+              btnBox.appendChild(el('button', 'edit-pts-btn mt-1 bg-slate-700 text-white px-2.5 py-1 rounded-lg text-xs font-bold', '✏️ Ballni o‘zgartirish', {
+                onclick: async () => {
+                  const val = prompt(u.name + ' uchun yangi ballni kiriting (masalan: 8.5):', u.pts);
+                  if (val === null || isNaN(parseFloat(val))) return;
+                  await sbClient.from('profiles').update({ pts: parseFloat(val) }).eq('id', u.id);
+                  alert('✅ Ball yangilandi!');
+                  await openAdmin();
+                }
+              }));
+            }
+          }
+        });
+      }
+      return node;
+    };
+      init();
   </script>
 </body>
 </html>
