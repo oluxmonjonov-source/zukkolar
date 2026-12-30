@@ -2382,7 +2382,72 @@
       node.insertBefore(gameHub, node.children[2]);
       return node;
     };
- 
+    // --- 100% ISHLAYDIGAN O'ZBEKCHA QIZ BOLA OVOZI VA DINIY MAVZUSIZ QAT'IY FILTR ---
+    voiceMuted = false;
+
+    const cleanTopicAsk = askGroq;
+    askGroq = async function(prompt, isJsonMode) {
+      const safePrompt =
+        "QAT'IY QOIDALAR:\n" +
+        "1. Faqat 100% sof, chiroyli O'ZBEK TILIDA (lotin alifbosida) javob ber.\n" +
+        "2. DINIY mavzular (din, namoz, ro'za, jannat, do'zax, farishta va h.k.) haqida UMUMAN gapirma va savol tuzma!\n" +
+        "3. Faqat 1-4-sinf maktab fanlari, matematika, tabiat, texnologiya, do'stlik va odob-axloq haqida mehribon ustoz qiz sifatida tahlil qilib javob ber.\n\n" +
+        prompt;
+      return await cleanTopicAsk(safePrompt, isJsonMode);
+    };
+
+    speak = function(text) {
+      if (voiceMuted || !text) return;
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      window.speechSynthesis?.cancel();
+
+      const clean = text
+        .replace(/[*#_`~"]/g, '')
+        .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+        .replace(/\b(\d+)-sinf\b/gi, '$1-inchi sinf')
+        .replace(/\+/g, ' qo‘shuv ')
+        .replace(/=/g, ' teng ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!clean) return;
+
+      const chunks = clean.match(/.{1,150}(\s|$)/g) || [clean];
+      let idx = 0;
+
+      function playFemaleUz() {
+        if (idx >= chunks.length || voiceMuted) return;
+        const part = chunks[idx++].trim();
+
+        // 1-usul: Google O'zbekcha qiz bola ovozi (eng tezkor va barqaror)
+        const gUrl = 'https://' + 'translate.google.' + 'com/translate_tts?ie=UTF-8&tl=uz&client=gtx&q=' + encodeURIComponent(part);
+        const audio = new Audio(gUrl);
+        currentAudio = audio;
+        audio.playbackRate = 1.02;
+        audio.onended = playFemaleUz;
+        audio.onerror = () => {
+          // 2-usul: MadinaNeural zaxira kanali
+          const mUrl = 'https://' + 'tts.travisvn.' + 'com/api/tts?voice=uz-UZ-MadinaNeural&text=' + encodeURIComponent(part);
+          const audio2 = new Audio(mUrl);
+          currentAudio = audio2;
+          audio2.onended = playFemaleUz;
+          audio2.onerror = () => {
+            // 3-usul: Telefonning ichki ayol/qiz bola ovozi
+            if ('speechSynthesis' in window) {
+              const u = new SpeechSynthesisUtterance(part);
+              const voices = window.speechSynthesis.getVoices();
+              const fVoice = voices.find(v => (v.lang.startsWith('uz') || v.lang.startsWith('tr')) && !v.name.toLowerCase().includes('male')) || voices[0];
+              if (fVoice) { u.voice = fVoice; u.lang = fVoice.lang; }
+              u.pitch = 1.25; u.rate = 0.95;
+              u.onended = playFemaleUz;
+              window.speechSynthesis.speak(u);
+            }
+          };
+          audio2.play().catch(audio2.onerror);
+        };
+        audio.play().catch(audio.onerror);
+      }
+      playFemaleUz();
+    };  
     init();
   </script>
 </body>
